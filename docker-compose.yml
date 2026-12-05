@@ -1,0 +1,50 @@
+services:
+  wildstar-client:
+    build:
+      context: /tank/conf/wildstar-client
+    image: ubuntu:wildstar-client
+    container_name: wildstar-client
+    shm_size: 16gb
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=America/Vancouver
+      - DISABLE_IPV6=true
+      - SELKIES_GAMEPAD_ENABLED=true
+      - DISPLAY_SIZEH=1080
+      - DISPLAY_SIZEW=1920
+      - WINDOW_MODE=Fullscreen
+      - XDG_CONFIG_HOME=/config/wildstar-config
+      - XDG_DATA_HOME=/config/wildstar-data
+      - BIN_DIR=/config/wildstar/bin
+      - CLIENT_LOCATION=/wildstar
+      - BEZGELOR_LOCATION=/config/wildstar/bezgelor-linux.sh
+      - SELKIES_DESKTOP=true
+    volumes:
+      - wildstar-client:/config
+      - /<<<YourWildstarClientFiles>>>/wildstar:/client
+    ports:
+      - 3001:3001
+    restart: unless-stopped
+    runtime: nvidia
+    tmpfs:
+      - /tmp
+      - /var/pressure-vessel
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities:
+                - gpu
+    devices:
+      - /dev/nvidia-modeset
+    networks: [wildstar_client_network]
+
+volumes:
+  wildstar-client:
+    name: wildstar-client
+networks:
+  wildstar_client_network:
+    driver: bridge

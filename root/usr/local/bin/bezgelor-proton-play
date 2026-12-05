@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+DATA_HOME="${XDG_DATA_HOME:-/config/wildstar-data}"
+CLIENT_DIR="${CLIENT_LOCATION:-/client}"
+PREFIX="$DATA_HOME/bezgelor/prefix"
+PREFIX_ALIAS="$DATA_HOME/bezgelor/prefix123"
+STARTER="$DATA_HOME/bezgelor/wildstar-start.exe"
+
+PROTON_DIR=$(find "$DATA_HOME/Steam/compatibilitytools.d" -mindepth 1 -maxdepth 1 -type d -name 'GE-Proton*' 2>/dev/null | sort -V | tail -n 1)
+
+if [[ -z "$PROTON_DIR" || ! -x "$PROTON_DIR/proton" ]]; then
+    echo "GE-Proton not found under $DATA_HOME/Steam/compatibilitytools.d" >&2
+    exit 1
+fi
+
+if [[ ! -f "$STARTER" ]]; then
+    echo "Bezgelor starter not found: $STARTER" >&2
+    exit 1
+fi
+
+mkdir -p /run/user/1000 "$PREFIX"
+ln -sfn prefix "$PREFIX_ALIAS"
+
+export PROTON_ENABLE_WAYLAND=0
+export PROTON_USE_WINED3D=1
+export XDG_RUNTIME_DIR=/run/user/1000
+export WINEPREFIX="$PREFIX_ALIAS"
+export STEAM_COMPAT_DATA_PATH="$PREFIX_ALIAS"
+export STEAM_COMPAT_APP_ID=123
+export STEAM_APP_ID=123
+export STEAM_COMPAT_CLIENT_INSTALL_PATH="$CLIENT_DIR"
+export STEAM_COMPAT_TOOL_PATHS="$PROTON_DIR"
+export STEAM_COMPAT_INSTALL_PATH="$DATA_HOME/bezgelor"
+export LD_LIBRARY_PATH="/usr/lib/i386-linux-gnu:/usr/lib/x86_64-linux-gnu:/usr/lib32:/usr/lib"
+
+cd "$CLIENT_DIR/Client64"
+exec "$PROTON_DIR/proton" waitforexitandrun "$STARTER"
