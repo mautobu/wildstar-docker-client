@@ -23,19 +23,37 @@ Its source is [root/usr/local/bin/bezgelor-proton-play](root/usr/local/bin/bezge
 
 ## Build and run
 
-From `/tank/conf`:
+From the directory containing `docker-compose.yml`:
 
 ```bash
 docker compose build wildstar-client
 docker compose up -d --force-recreate wildstar-client
 ```
 
-The compose service publishes the Selkies HTTPS endpoint on port `3001`.
+The container provides its desktop through Selkies on HTTPS port `3001`. Publish that port or route it through a reverse proxy according to the compose configuration and host network.
+
+## Web UI access
+
+Use the host address and published port or hostname configured for this container:
+
+```text
+https://<host-address>:<published-port>
+https://<configured-hostname>
+```
+
+Confirm the active binding with:
+
+```bash
+docker compose ps wildstar-client
+docker ps --filter name=wildstar-client --format '{{.Ports}}'
+```
 
 ## Volumes
 
 - `/config` stores desktop settings, Bezgelor state, Proton, and the Wine prefix.
-- `/client` binds to `/tank/data/wildstar`, the installed WildStar client directory.
+- `/client` contains the installed WildStar client directory.
+
+Map `/config` to persistent storage and `/client` to the host or volume containing the client. Adjust the corresponding compose volume entries for the deployment environment.
 
 The client volume must contain:
 
@@ -129,6 +147,6 @@ docker exec wildstar-client ls -ld /config/wildstar-data/bezgelor/prefix /config
 
 The desktop should call `/usr/local/bin/bezgelor-proton-play`, not `bezgelor-launcher play`. Rebuild and recreate the container after confirming [root/defaults/startwm.sh](root/defaults/startwm.sh) contains the direct launcher command.
 
-### Disclosure
+### Project status
 
-AI was used int the generation of the scripts and readme. Tested by a human. Rendering is notplaying nice right now.
+The scripts and documentation may contain AI-generated text or code. Operational changes should be reviewed and tested in the target environment.
