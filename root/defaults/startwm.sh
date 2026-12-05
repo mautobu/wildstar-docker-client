@@ -17,7 +17,3 @@ else
   sudo -u abc /usr/local/bin/bezgelor-proton-play > /tmp/bezgelor-proton.log 2>&1 &
   exec dbus-launch --exit-with-session /usr/bin/openbox-session > /dev/null 2>&1
 fi
-
-if  [ ${SEED:-true} == "true" ]; then
-  aria2c /config/bloodborne/Bloodborne_GOTY_Patch_PKGS_archive.torrent --enable-dht=true > /dev/null 2>&1 &
-fi
