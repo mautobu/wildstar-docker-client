@@ -28,4 +28,6 @@ RUN sudo sysctl kernel.unprivileged_userns_clone=1
 
 RUN sudo chown -R abc:abc /config/wildstar
 
+
+
 VOLUME /config

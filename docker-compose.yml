@@ -6,23 +6,28 @@ services:
     container_name: wildstar-client
     shm_size: 16gb
     environment:
+    environment:
       - PUID=1000
       - PGID=1000
       - TZ=America/Vancouver
       - DISABLE_IPV6=true
       - SELKIES_GAMEPAD_ENABLED=true
-      - DISPLAY_SIZEH=1080
-      - DISPLAY_SIZEW=1920
-      - WINDOW_MODE=Fullscreen
+      - SELKIES_MANUAL_RESOLUTION=true
+      - SELKIES_MANUAL_WIDTH=1920
+      - SELKIES_MANUAL_HEIGHT=1080
+      - SELKIES_ENABLE_RESIZE=false
+      - SELKIES_USE_CSS_SCALING=true
       - XDG_CONFIG_HOME=/config/wildstar-config
       - XDG_DATA_HOME=/config/wildstar-data
       - BIN_DIR=/config/wildstar/bin
       - CLIENT_LOCATION=/wildstar
       - BEZGELOR_LOCATION=/config/wildstar/bezgelor-linux.sh
-      - SELKIES_DESKTOP=true
+      - SELKIES_DESKTOP=false
+      - UMU_NO_RUNTIME=1
+      - PRESSURE_VESSEL_VERBOSE=1
     volumes:
       - wildstar-client:/config
-      - /<<<YourWildstarClientFiles>>>/wildstar:/client
+      - <<<  YourWildstarClientDirectory  >>>:/client
     ports:
       - 3001:3001
     restart: unless-stopped
