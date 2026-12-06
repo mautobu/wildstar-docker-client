@@ -22,8 +22,6 @@ fi
 mkdir -p /run/user/1000 "$PREFIX"
 ln -sfn prefix "$PREFIX_ALIAS"
 
-# export PROTON_ENABLE_WAYLAND=0
-# export PROTON_USE_WINED3D=1
 export XDG_RUNTIME_DIR=/run/user/1000
 export WINEPREFIX="$PREFIX_ALIAS"
 export STEAM_COMPAT_DATA_PATH="$PREFIX_ALIAS"
@@ -34,5 +32,11 @@ export STEAM_COMPAT_TOOL_PATHS="$PROTON_DIR"
 export STEAM_COMPAT_INSTALL_PATH="$DATA_HOME/bezgelor"
 export LD_LIBRARY_PATH="/usr/lib/i386-linux-gnu:/usr/lib/x86_64-linux-gnu:/usr/lib32:/usr/lib"
 
+export PROTON_ENABLE_WAYLAND=0
+export PROTON_LOG="${PROTON_LOG:-0}"
+
+# Graphics experiments are driven from the environment instead of edited in here, e.g.
+#   PROTON_USE_WINED3D=1, DXVK_CONFIG_FILE=/path/dxvk.conf, DXVK_LOG_LEVEL=debug, DXVK_HUD=fps,devinfo
+
 cd "$CLIENT_DIR/Client64"
-exec "$PROTON_DIR/proton" waitforexitandrun "$STARTER"
+exec "$PROTON_DIR/proton" waitforexitandrun "$STARTER" 2>&1 | tee -a "$DATA_HOME/proton.log"

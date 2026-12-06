@@ -27,7 +27,7 @@ services:
       - PRESSURE_VESSEL_VERBOSE=1
     volumes:
       - wildstar-client:/config
-      - /YourWildstarClientDirectory:/client
+      - ./client:/client
     ports:
       - 3001:3001
     restart: unless-stopped
