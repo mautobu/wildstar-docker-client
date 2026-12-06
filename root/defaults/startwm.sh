@@ -4,9 +4,7 @@ sudo curl https://bezgelor.com/downloads/field-kit.zip -o /tmp/field-kit.zip
 sudo chmod +x /config/wildstar/bezgelor-linux.sh
 sudo -u abc /config/wildstar/bezgelor-linux.sh install --client-dir /client --yes
 sudo unzip /tmp/field-kit.zip -d /config/wildstar-data/bezgelor/prefix/drive_c/users/steamuser/AppData/Roaming/NCSOFT/WildStar/Addons/
-
-sudo chmod 755 /config/wildstar* -Rf
-sudo chown -R abc:abc /config/wildstar*
+sudo chmod 755 /config/wildstar* -Rf && sudo chown -R abc:abc /config/wildstar*
 
 
 TARGET="/config/wildstar-data/bezgelor/prefix/drive_c/users/steamuser/AppData/Roaming/NCSOFT/WildStar/User.ini"
