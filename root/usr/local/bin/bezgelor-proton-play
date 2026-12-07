@@ -7,7 +7,7 @@ PREFIX="$DATA_HOME/bezgelor/prefix"
 PREFIX_ALIAS="$DATA_HOME/bezgelor/prefix123"
 STARTER="$DATA_HOME/bezgelor/wildstar-start.exe"
 
-PROTON_DIR=$(find "$DATA_HOME/Steam/compatibilitytools.d" -mindepth 1 -maxdepth 1 -type d -name 'GE-Proton*' 2>/dev/null | sort -V | tail -n 1)
+PROTON_DIR="${PROTON_DIR:-$(find "$DATA_HOME/Steam/compatibilitytools.d" -mindepth 1 -maxdepth 1 -type d -name 'GE-Proton*' 2>/dev/null | sort -V | tail -n 1)}"
 
 if [[ -z "$PROTON_DIR" || ! -x "$PROTON_DIR/proton" ]]; then
     echo "GE-Proton not found under $DATA_HOME/Steam/compatibilitytools.d" >&2
@@ -34,9 +34,11 @@ export LD_LIBRARY_PATH="/usr/lib/i386-linux-gnu:/usr/lib/x86_64-linux-gnu:/usr/l
 
 export PROTON_ENABLE_WAYLAND=0
 export PROTON_LOG="${PROTON_LOG:-0}"
+# DXVK is a Windows DLL, so it needs a Windows-style path (Z: is the container's /)
+export DXVK_CONFIG_FILE="${DXVK_CONFIG_FILE:-Z:\\usr\\local\\share\\wildstar\\dxvk.conf}"
 
 # Graphics experiments are driven from the environment instead of edited in here, e.g.
-#   PROTON_USE_WINED3D=1, DXVK_CONFIG_FILE=/path/dxvk.conf, DXVK_LOG_LEVEL=debug, DXVK_HUD=fps,devinfo
+#   PROTON_USE_WINED3D=1, DXVK_CONFIG_FILE=Z:\path\dxvk.conf, DXVK_LOG_LEVEL=debug, DXVK_HUD=fps,devinfo
 
 cd "$CLIENT_DIR/Client64"
 exec "$PROTON_DIR/proton" waitforexitandrun "$STARTER" 2>&1 | tee -a "$DATA_HOME/proton.log"
