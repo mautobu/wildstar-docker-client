@@ -52,6 +52,7 @@ docker ps --filter name=wildstar-client --format '{{.Ports}}'
 
 - `/config` stores desktop settings, Bezgelor state, Proton, and the Wine prefix.
 - `/client` contains the installed WildStar client directory.
+- `/fonts` (optional, read-only use) holds the fonts the game's UI needs; see [Fonts](#fonts).
 
 Map `/config` to persistent storage and `/client` to the host or volume containing the client. Adjust the corresponding compose volume entries for the deployment environment.
 
@@ -60,6 +61,45 @@ The client volume must contain:
 ```text
 /client/Client64/WildStar64.exe
 ```
+
+## Fonts
+
+Most UI text uses fonts the game loads from its own data archive, but some text (text inputs, UI sprite documents, the
+console, the watermark) is drawn through Windows by font name. A Wine prefix lacks those fonts, so Wine falls back to a
+serif face (Times-like). Microsoft's fonts cannot be shipped in this image, so supply licensed copies in the `/fonts`
+volume.
+
+At every start, `bezgelor-proton-play` runs `wildstar-apply-fonts`, which copies the `*.ttf`, `*.ttc` and `*.otf`
+files from `/fonts` into the prefix's `drive_c/windows/Fonts` and registers them in the Wine registry. It does nothing
+when nothing has changed. Registration is generated from the fonts' own names, so any file name works.
+
+**If `/fonts` is missing or empty**, the game still starts and open-source substitutes are registered instead:
+`Arial Unicode MS` and `Courier` use Proton's Arial and Courier New stand-ins (Liberation-based), and `Trebuchet MS`
+uses the image's Noto Sans. These are close in metrics and style but not identical to the originals. A substitute is
+only added for a family that is not installed, so fonts supplied later (or installed earlier) are never shadowed.
+
+These family names are requested by `WildStar64.exe` (found by scanning the executable for font names):
+
+| Family requested | Used for | Provide (files in `/fonts`) | If missing |
+| --- | --- | --- | --- |
+| `Arial Unicode MS` | The default UI text family: text inputs (e.g. the login email box), UI sprite docs, input map, watermark | `ARIALUNI.TTF` (any file name, e.g. `Arial-Unicode-MS.ttf`) | Falls back to `Arial` (Proton's stand-in). Still not the original look |
+| `Trebuchet MS` | A UI text style (the demo-time countdown) | `trebuc.ttf`, `trebucbd.ttf`, `trebucit.ttf`, `trebucbi.ttf` | Falls back to `Noto Sans` |
+| `Microsoft YaHei` | Chinese text fallback | `msyh.ttc`/`msyh.ttf`, `msyhbd.ttc`/`msyhbd.ttf` | Proton's own `msyh` stand-in is used |
+| `Courier` | The in-game console | Any TrueType `Courier New` (`cour.ttf`, `courbd.ttf`, `couri.ttf`, `courbi.ttf`). `Courier` itself is a bitmap font family, so it is substituted to `Courier New` | Substituted to Proton's `Courier New` |
+
+Substitutions for `Arial Unicode MS`, `Trebuchet MS` and `Courier` are only added when that family is **not** in
+`/fonts`, so a real font is never shadowed.
+
+What is verified: the game does ask for the four families above, and with a full Windows Fonts folder (about 190
+TrueType files) in `/fonts` the text renders correctly. What is not verified: which files are the strict minimum.
+The table lists what the executable requests; I did not test a reduced set. Fonts the game loads from its archive need
+nothing from you, and I could not read the archive's own font list (`ApolloFonts.xml`), so a family only referenced
+there would not appear above.
+
+Compose: `fonts:/fonts` in the service's `volumes` (and a `fonts` entry under top-level `volumes`) as in
+`docker-compose.yml`. After changing the contents of `/fonts`, restart the container; the next start re-installs them.
+To force a re-install, run `docker exec -u abc wildstar-client env FORCE=1 /usr/local/bin/wildstar-apply-fonts`
+with the game stopped.
 
 ## Automatic startup
 

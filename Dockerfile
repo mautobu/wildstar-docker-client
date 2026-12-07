@@ -48,7 +48,7 @@ RUN sudo mkdir -p /config/wildstar /run/user/1000 && \
 RUN sudo rm /defaults/autostart /defaults/autostart_wayland /defaults/startwm.sh /defaults/startwm_wayland.sh
 COPY /root /
 
-RUN sudo chmod 755 /usr/local/bin/bezgelor-proton-play
+RUN sudo chmod 755 /usr/local/bin/bezgelor-proton-play /usr/local/bin/wildstar-apply-fonts
 
 # Set up paths for Proton and Wine prefix
 ENV INSTALL_REL='drive_c/Program Files (x86)/NCSOFT/WildStar' \

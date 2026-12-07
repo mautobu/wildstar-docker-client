@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# Start-time font install, run by bezgelor-proton-play before the game starts (also safe to run by hand):
+#   1. copies the TrueType/OpenType fonts from the /fonts volume into the Wine prefix's Windows\Fonts,
+#   2. registers them under HKLM\...\CurrentVersion\Fonts, generated from the fonts' real names,
+#   3. adds FontSubstitutes only for families WildStar asks for that are NOT installed (so a real "Arial Unicode MS"
+#      is never shadowed by a substitute). Substitutes are open-source: Proton's Liberation-based Arial / Courier New
+#      stand-ins and the image's Noto Sans. When /fonts is missing or empty only step 3 happens, for all families.
+# It does nothing when nothing changed since the last run, so it costs nothing on later starts.
+# Environment: FONTS_SRC (default /fonts), FORCE=1 to redo, DRY_RUN=1 to only print the registry file.
+set -euo pipefail
+
+DATA_HOME="${XDG_DATA_HOME:-/config/wildstar-data}"
+CLIENT_DIR="${CLIENT_LOCATION:-/client}"
+FONTS_SRC="${FONTS_SRC:-/fonts}"
+PREFIX_ALIAS="${PREFIX_ALIAS:-$DATA_HOME/bezgelor/prefix123}"
+FONTS_DST="${FONTS_DST:-$PREFIX_ALIAS/drive_c/windows/Fonts}"
+STAMP="$DATA_HOME/bezgelor/.fonts-installed.sha256"
+REG_FILE="$DATA_HOME/bezgelor/fonts-install.reg"
+
+# Families WildStar requests by name, and what to use when the family is not installed.
+declare -A SUBS=(
+    ["Arial Unicode MS"]="Arial"
+    ["Trebuchet MS"]="Noto Sans"
+    ["Courier"]="Courier New"
+)
+
+FILES=()
+if [[ -d "$FONTS_SRC" ]]; then
+    mapfile -d '' -t FILES < <(find "$FONTS_SRC" -maxdepth 1 -type f \( -iname '*.ttf' -o -iname '*.ttc' -o -iname '*.otf' \) -print0 | sort -z)
+fi
+[[ ${#FILES[@]} -gt 0 ]] || echo "fonts: none in $FONTS_SRC (not mounted or empty), using open-source substitutes only"
+# Real font files already in the prefix (not Proton's symlinked stand-ins), e.g. installed on an earlier start.
+# They count as installed, so a substitute is never added on top of them if /fonts is later removed.
+EXISTING=()
+if [[ -d "$FONTS_DST" ]]; then
+    mapfile -d '' -t EXISTING < <(find "$FONTS_DST" -maxdepth 1 -type f \( -iname '*.ttf' -o -iname '*.ttc' -o -iname '*.otf' \) -print0 | sort -z)
+fi
+command -v fc-scan >/dev/null || { echo "fonts: fc-scan missing, skipping" >&2; exit 1; }
+# On a brand-new install Proton creates the prefix on first play; do not write into it before that.
+[[ -f "$PREFIX_ALIAS/system.reg" ]] || { echo "fonts: Wine prefix not created yet, will install on the next start"; exit 0; }
+mkdir -p "$(dirname "$REG_FILE")"
+
+# Fingerprint = every font's name, size and mtime in the volume, plus real fonts in the prefix that did not come from the
+# volume, plus this script (so changing the substitutions re-runs it). With no fonts at all it is constant, so the
+# substitutes are applied once. Fonts copied from the volume are not counted twice, which would re-run it on start 2.
+declare -A FROM_SRC=()
+for f in "${FILES[@]}"; do FROM_SRC["$(basename "$f")"]=1; done
+EXTRA=()
+for f in "${EXISTING[@]}"; do [[ -n "${FROM_SRC[$(basename "$f")]:-}" ]] || EXTRA+=("$f"); done
+FINGERPRINT=$({ for f in "${FILES[@]}" "${EXTRA[@]}"; do stat -c '%n %s %Y' "$f"; done; cat "$0"; } | sha256sum | cut -d' ' -f1)
+if [[ -z "${FORCE:-}" && -z "${DRY_RUN:-}" && "$(cat "$STAMP" 2>/dev/null || true)" == "$FINGERPRINT" ]]; then
+    echo "fonts: up to date (${#FILES[@]} files)"
+    exit 0
+fi
+
+reg_escape() { local s=${1//\\/\\\\}; printf '%s' "${s//\"/\\\"}"; }
+
+FAMILIES_FILE=$(mktemp); trap 'rm -f "$FAMILIES_FILE"' EXIT
+{
+    printf 'Windows Registry Editor Version 5.00\r\n\r\n'
+    if [[ ${#FILES[@]} -gt 0 ]]; then
+        printf '[HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts]\r\n'
+    fi
+    for f in "${FILES[@]}"; do
+        base=$(basename "$f")
+        # Windows names a face by its full name and file type; a .ttc lists every face joined by " & "
+        names=$(fc-scan --format '%{fullname[0]}\n' "$f" 2>/dev/null | awk 'NF && !seen[$0]++' | paste -sd'&' - | sed 's/&/ \& /g')
+        [[ -n "$names" ]] || continue
+        kind=TrueType; [[ "${base,,}" == *.otf ]] && kind=OpenType
+        printf '"%s (%s)"="%s"\r\n' "$(reg_escape "$names")" "$kind" "$(reg_escape "$base")"
+        fc-scan --format '%{family}\n' "$f" 2>/dev/null | tr ',' '\n' >>"$FAMILIES_FILE"
+    done
+    for f in "${EXISTING[@]}"; do
+        fc-scan --format '%{family}\n' "$f" 2>/dev/null | tr ',' '\n' >>"$FAMILIES_FILE"
+    done
+    printf '\r\n[HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Windows NT\\CurrentVersion\\FontSubstitutes]\r\n'
+    for name in "${!SUBS[@]}"; do
+        if grep -qixF -- "$name" "$FAMILIES_FILE"; then
+            printf '"%s"=-\r\n' "$name"          # installed for real: remove any substitute that would shadow it
+        else
+            printf '"%s"="%s"\r\n' "$name" "${SUBS[$name]}"
+        fi
+    done
+} >"${REG_FILE}.new"
+
+if [[ -n "${DRY_RUN:-}" ]]; then
+    tr -d '\r' <"${REG_FILE}.new"; rm -f "${REG_FILE}.new"
+    exit 0
+fi
+
+mkdir -p "$FONTS_DST"
+for f in "${FILES[@]}"; do
+    # --remove-destination replaces Proton's symlinks instead of writing through them into the Proton install
+    cp --remove-destination "$f" "$FONTS_DST/$(basename "$f")"
+    chmod 644 "$FONTS_DST/$(basename "$f")"
+done
+mv "${REG_FILE}.new" "$REG_FILE"
+
+[[ -n "${PROTON_DIR:-}" ]] || PROTON_DIR=$(find "$DATA_HOME/Steam/compatibilitytools.d" -mindepth 1 -maxdepth 1 -type d -name 'GE-Proton*' 2>/dev/null | sort -V | tail -n 1)
+[[ -n "$PROTON_DIR" && -x "$PROTON_DIR/proton" ]] || { echo "fonts: GE-Proton not found" >&2; exit 1; }
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/1000}"
+export WINEPREFIX="$PREFIX_ALIAS" STEAM_COMPAT_DATA_PATH="$PREFIX_ALIAS"
+export STEAM_COMPAT_APP_ID=123 STEAM_APP_ID=123
+export STEAM_COMPAT_CLIENT_INSTALL_PATH="$CLIENT_DIR" STEAM_COMPAT_TOOL_PATHS="$PROTON_DIR"
+export STEAM_COMPAT_INSTALL_PATH="$DATA_HOME/bezgelor"
+
+WIN_REG="Z:${REG_FILE//\//\\}"      # Wine sees the container's / as Z:
+"$PROTON_DIR/proton" runinprefix regedit /S "$WIN_REG"
+echo "$FINGERPRINT" >"$STAMP"
+if [[ ${#FILES[@]} -gt 0 ]]; then
+    echo "fonts: installed ${#FILES[@]} files into $FONTS_DST and registered them"
+else
+    echo "fonts: applied open-source substitutes (no fonts supplied)"
+fi

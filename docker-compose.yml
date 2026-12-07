@@ -28,6 +28,7 @@ services:
     volumes:
       - wildstar-client:/config
       - ./client:/client
+      - fonts:/fonts
     ports:
       - 3001:3001
     restart: unless-stopped
@@ -50,6 +51,8 @@ services:
 volumes:
   wildstar-client:
     name: wildstar-client
+  fonts:
+    name: fonts
 networks:
   wildstar_client_network:
     driver: bridge
