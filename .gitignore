@@ -1,3 +1,5 @@
 *.tmp
 .env
 bezgelor-linux.sh
+GRAPHICS*.md
+experiments
