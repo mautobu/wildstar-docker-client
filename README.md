@@ -1,6 +1,133 @@
 # WildStar Linux Client
 
-Docker image and runtime configuration for running the WildStar Linux client through Bezgelor and GE-Proton in a LinuxServer.io Selkies desktop container.
+Docker image and runtime configuration for running the WildStar Linux client through Bezgelor and GE-Proton in a LinuxServer.io Selkies desktop container. You play in a web browser; the game runs in the container on the host's NVIDIA GPU.
+
+## Requirements
+
+- A Linux Docker host with Docker Compose, an **NVIDIA GPU**, the NVIDIA driver, and the
+  [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/) (the compose file uses
+  `runtime: nvidia`). Built and tested with a Tesla P100 on driver 570.133.07.
+- Your own copy of the **WildStar client files** (not included). About 14 GB.
+- Internet access from the container at every start (it fetches the Bezgelor installer and, on the first run,
+  GE-Proton).
+- Optional: licensed Windows fonts for correct UI text (see [Fonts](#fonts)).
+
+## Setup
+
+### 1. Match the image to the host's NVIDIA driver
+
+The image bundles the 32-bit NVIDIA graphics libraries, and they must be the **same version as the host driver**.
+Find the host version:
+
+```bash
+nvidia-smi --query-gpu=driver_version --format=csv,noheader
+```
+
+The Dockerfile defaults to `570.133.07`. If yours differs, set the version and its checksum (the `.run` file from
+NVIDIA's download server) as build args in `docker-compose.yml`:
+
+```yaml
+    build:
+      context: .
+      args:
+        NVIDIA_DRIVER_VERSION: "<your version>"
+        NVIDIA_DRIVER_SHA256: "<sha256 of NVIDIA-Linux-x86_64-<your version>.run>"
+```
+
+```bash
+curl -fsSL https://us.download.nvidia.com/XFree86/Linux-x86_64/<version>/NVIDIA-Linux-x86_64-<version>.run | sha256sum
+```
+
+A mismatch shows up as `Driver/library version mismatch` or a game that cannot find a GPU. Do not install the driver
+from Ubuntu's packages: Ubuntu 26.04 has no 570 packages and `libnvidia-gl-570` actually installs 580.
+
+### 2. Provide the WildStar client
+
+Put the client in `./client` next to `docker-compose.yml` (mounted at `/client`). It must contain:
+
+```text
+client/Client64/WildStar64.exe
+client/Patch/            (the game data archives)
+```
+
+### 3. (Recommended) Provide fonts
+
+Copy your licensed fonts into the `fonts` volume (mounted at `/fonts`). For example, from a Windows `Fonts` folder:
+
+```bash
+docker volume create fonts
+docker run --rm -v fonts:/fonts -v /path/to/Fonts:/src:ro alpine cp -r /src/. /fonts/
+```
+
+You can instead bind-mount a host folder by replacing `fonts:/fonts` with `./fonts:/fonts` in the compose file. Without
+fonts the game still works and uses open-source substitutes; see [Fonts](#fonts).
+
+### 4. Build and start
+
+From the directory containing `docker-compose.yml`:
+
+```bash
+docker compose build wildstar-client
+docker compose up -d --force-recreate wildstar-client
+```
+
+### 5. First start
+
+The first start takes several minutes: the startup script downloads the Bezgelor installer, which fetches GE-Proton
+(about 700 MB) and creates the Wine prefix on first play. Follow progress with:
+
+```bash
+docker logs -f wildstar-client
+docker exec wildstar-client tail -f /tmp/bezgelor-proton.log
+```
+
+The fonts are installed on the **next** start (the prefix has to exist first), so once the game has reached the login
+screen for the first time, restart once:
+
+```bash
+docker compose restart wildstar-client
+```
+
+Check the setup: the GPU is visible and the 32-bit libraries match the host.
+
+```bash
+docker exec wildstar-client nvidia-smi --query-gpu=name,driver_version --format=csv,noheader
+```
+
+## Connecting
+
+### Open the game in a browser
+
+The container serves its desktop through Selkies on port `3001` (published as `3001:3001` in the compose file). Open:
+
+```text
+https://<host-address>:3001
+```
+
+or the hostname of your reverse proxy. Behind a reverse proxy, WebSocket upgrades must be passed through (Selkies
+streams over WebSockets). Confirm the binding with `docker compose ps wildstar-client`.
+
+**There is no authentication on this port** (the Selkies log reports `access open`): anyone who can reach it controls
+the game session. Keep it on a trusted network, or put it behind a VPN or an authenticating reverse proxy. Do not
+publish it directly to the internet.
+
+Click inside the browser tab to capture the mouse. The game runs fixed at 1920x1080 (`SELKIES_MANUAL_*` in the compose
+file) and the stream includes audio. Gamepads are enabled (`SELKIES_GAMEPAD_ENABLED`).
+
+### Log in to the game
+
+The login screen connects to the Bezgelor server `bezgelor.com`. Create a free account at
+<https://bezgelor.com/register>, then enter that email address and password on the game's login screen. "Remember Email
+Address" saves only the email. The server address is stored in `/config/wildstar-config/bezgelor/linux.conf`
+(`SERVER=`), written by the Bezgelor installer.
+
+### Check that rendering is correct
+
+The version line in the top-right corner of the login screen should end in **`DX9`**, and the login scene should show
+a textured nebula, a green ringed planet and an orange planet. The container deliberately forces the game's DX9
+renderer: on this stack the DX11 renderer draws all textured 3D geometry black. The switch is
+`d3d11.maxFeatureLevel = 10_0` in [root/usr/local/share/wildstar/dxvk.conf](root/usr/local/share/wildstar/dxvk.conf),
+loaded by the launcher. See [Troubleshooting](#scene-is-black-or-textures-are-missing).
 
 ## Runtime design
 
@@ -21,46 +148,14 @@ The direct launcher is:
 
 Its source is [root/usr/local/bin/bezgelor-proton-play](root/usr/local/bin/bezgelor-proton-play).
 
-## Build and run
-
-From the directory containing `docker-compose.yml`:
-
-```bash
-docker compose build wildstar-client
-docker compose up -d --force-recreate wildstar-client
-```
-
-The container provides its desktop through Selkies on HTTPS port `3001`. Publish that port or route it through a reverse proxy according to the compose configuration and host network.
-
-## Web UI access
-
-Use the host address and published port or hostname configured for this container:
-
-```text
-https://<host-address>:<published-port>
-https://<configured-hostname>
-```
-
-Confirm the active binding with:
-
-```bash
-docker compose ps wildstar-client
-docker ps --filter name=wildstar-client --format '{{.Ports}}'
-```
-
 ## Volumes
 
-- `/config` stores desktop settings, Bezgelor state, Proton, and the Wine prefix.
+- `/config` stores desktop settings, Bezgelor state, Proton, and the Wine prefix. Keep it on persistent storage.
 - `/client` contains the installed WildStar client directory.
-- `/fonts` (optional, read-only use) holds the fonts the game's UI needs; see [Fonts](#fonts).
+- `/fonts` (optional, only read) holds fonts for the game's UI; see [Fonts](#fonts).
 
-Map `/config` to persistent storage and `/client` to the host or volume containing the client. Adjust the corresponding compose volume entries for the deployment environment.
-
-The client volume must contain:
-
-```text
-/client/Client64/WildStar64.exe
-```
+The startup path always launches the game with the client at `/client`. The `CLIENT_LOCATION` variable in the compose
+file is not used by it, so mount the client at `/client`.
 
 ## Fonts
 
@@ -83,18 +178,18 @@ These family names are requested by `WildStar64.exe` (found by scanning the exec
 | Family requested | Used for | Provide (files in `/fonts`) | If missing |
 | --- | --- | --- | --- |
 | `Arial Unicode MS` | The default UI text family: text inputs (e.g. the login email box), UI sprite docs, input map, watermark | `ARIALUNI.TTF` (any file name, e.g. `Arial-Unicode-MS.ttf`) | Falls back to `Arial` (Proton's stand-in). Still not the original look |
-| `Trebuchet MS` | A UI text style (the demo-time countdown) | `trebuc.ttf`, `trebucbd.ttf`, `trebucit.ttf`, `trebucbi.ttf` | Falls back to `Noto Sans` |
-| `Microsoft YaHei` | Chinese text fallback | `msyh.ttc`/`msyh.ttf`, `msyhbd.ttc`/`msyhbd.ttf` | Proton's own `msyh` stand-in is used |
+| `Trebuchet MS` | A UI text style (referenced beside the `demotime.remaining` string) | `trebuc.ttf`, `trebucbd.ttf`, `trebucit.ttf`, `trebucbi.ttf` | Falls back to `Noto Sans` |
+| `Microsoft YaHei` | Likely CJK/Chinese UI text (usage inferred from where the name appears) | `msyh.ttc`, `msyhbd.ttc` | Proton's own `msyh` stand-in is used |
 | `Courier` | The in-game console | Any TrueType `Courier New` (`cour.ttf`, `courbd.ttf`, `couri.ttf`, `courbi.ttf`). `Courier` itself is a bitmap font family, so it is substituted to `Courier New` | Substituted to Proton's `Courier New` |
 
 Substitutions for `Arial Unicode MS`, `Trebuchet MS` and `Courier` are only added when that family is **not** in
 `/fonts`, so a real font is never shadowed.
 
 What is verified: the game does ask for the four families above, and with a full Windows Fonts folder (about 190
-TrueType files) in `/fonts` the text renders correctly. What is not verified: which files are the strict minimum.
-The table lists what the executable requests; I did not test a reduced set. Fonts the game loads from its archive need
-nothing from you, and I could not read the archive's own font list (`ApolloFonts.xml`), so a family only referenced
-there would not appear above.
+TrueType files) in `/fonts` the UI text looked much better. What is not verified: which files are the strict minimum.
+The table lists what the executable requests; a reduced set has not been tested. Fonts the game loads from its archive
+need nothing from you, and the archive's own font list (`ApolloFonts.xml`) could not be read, so a family only
+referenced there would not appear above.
 
 Compose: `fonts:/fonts` in the service's `volumes` (and a `fonts` entry under top-level `volumes`) as in
 `docker-compose.yml`. After changing the contents of `/fonts`, restart the container; the next start re-installs them.
@@ -154,6 +249,27 @@ docker exec wildstar-client ps aux | grep -E 'bezgelor-proton-play|GE-Proton|pre
 A valid direct launch should show `proton waitforexitandrun` and should not show UMU or `pressure-vessel-wrap`.
 
 ## Troubleshooting
+
+### Scene is black or textures are missing
+
+Confirm the top-right version line of the login screen ends in `DX9`. If it says `DX11`, the DXVK setting is not being
+applied. Check that the config exists in the container and that the launcher exports it:
+
+```bash
+docker exec wildstar-client cat /usr/local/share/wildstar/dxvk.conf
+docker exec wildstar-client grep DXVK_CONFIG_FILE /usr/local/bin/bezgelor-proton-play
+```
+
+Rebuild and recreate the container if either is missing.
+
+### `Driver/library version mismatch` or no GPU in the game
+
+The image's NVIDIA libraries do not match the host driver. See [Setup, step 1](#1-match-the-image-to-the-hosts-nvidia-driver).
+
+### UI text is in a serif (Times-like) font
+
+See [Fonts](#fonts). Make sure the container was restarted once after the first successful start, and check
+`docker exec wildstar-client grep fonts: /tmp/bezgelor-proton.log` for lines starting with `fonts:`.
 
 ### GE-Proton is not found
 

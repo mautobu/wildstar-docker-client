@@ -6,7 +6,6 @@ services:
     container_name: wildstar-client
     shm_size: 16gb
     environment:
-    environment:
       - PUID=1000
       - PGID=1000
       - TZ=America/Vancouver
