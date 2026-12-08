@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+exec 9>/run/user/1000/wildstar-supervisor.lock
+if ! flock -n 9; then
+    echo "WildStar supervisor is already running." >&2
+    exit 1
+fi
+
+child_pid=
+game_running=0
+stop() {
+    trap - TERM INT HUP
+    if [[ -n "$child_pid" ]]; then
+        if (( ! game_running )); then
+            kill -TERM "$child_pid" 2>/dev/null || true
+            wait "$child_pid" 2>/dev/null || true
+        fi
+    fi
+    exit 0
+}
+trap stop TERM INT HUP
+
+delay=2
+while :; do
+    started=$SECONDS
+    game_running=1
+    setsid /usr/local/bin/bezgelor-proton-play 9>&- &
+    child_pid=$!
+    if wait "$child_pid"; then status=0; else status=$?; fi
+    child_pid=
+
+    if (( SECONDS - started >= 60 )); then
+        delay=2
+    fi
+    echo "WildStar launcher exited with status $status; restarting in $delay seconds." >&2
+    game_running=0
+    sleep "$delay" 9>&- &
+    child_pid=$!
+    wait "$child_pid" || true
+    child_pid=
+    (( delay = delay < 30 ? delay * 2 : 60 ))
+done
