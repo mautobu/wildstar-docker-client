@@ -62,6 +62,18 @@ export PROTON_LOG="${PROTON_LOG:-0}"
 # DXVK is a Windows DLL, so it needs a Windows-style path (Z: is the container's /)
 export DXVK_CONFIG_FILE="${DXVK_CONFIG_FILE:-Z:\\usr\\local\\share\\wildstar\\dxvk.conf}"
 
+if [[ ! -f "$PREFIX/system.reg" || ! -f "$PREFIX/version" || ! -f "$PREFIX/creation_sync_guard" ]]; then
+    echo "Initializing the Wine prefix before installing fonts."
+    if ! "$PROTON_DIR/proton" run cmd.exe /c exit; then
+        echo "Failed to initialize the Wine prefix." >&2
+        exit 1
+    fi
+    if [[ ! -f "$PREFIX/system.reg" || ! -f "$PREFIX/version" || ! -f "$PREFIX/creation_sync_guard" ]]; then
+        echo "Wine prefix initialization did not complete in $PREFIX." >&2
+        exit 1
+    fi
+fi
+
 # Copy the fonts from the /fonts volume into the prefix and register them. Skipped when /fonts is absent or unchanged,
 # and a failure here must never stop the game from starting.
 PROTON_DIR="$PROTON_DIR" /usr/local/bin/wildstar-apply-fonts || echo "warning: font install failed" >&2
