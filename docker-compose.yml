@@ -21,7 +21,7 @@ services:
       - BIN_DIR=/config/wildstar/bin
       - CLIENT_LOCATION=/wildstar
       - BEZGELOR_LOCATION=/config/wildstar/bezgelor-linux.sh
-      - SELKIES_DESKTOP=false
+      - SELKIES_DESKTOP=true
       - UMU_NO_RUNTIME=1
       - PRESSURE_VESSEL_VERBOSE=1
     volumes:
