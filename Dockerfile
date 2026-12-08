@@ -4,8 +4,8 @@ ENV TITLE="Wildstar Client"
 
 RUN sudo add-apt-repository universe && sudo dpkg --add-architecture i386 && sudo apt-get update
 
-RUN sudo apt install -y libvulkan-dev zlib1g-dev libsdl2-dev nano libvulkan-dev vulkan-tools libsdl3-dev libvulkan-dev vulkan-tools \
-    libc6-dev-i386 libvulkan1:i386 mesa-vulkan-drivers:i386 libvulkan1:i386 xserver-common libunwind8 libmspack0t64
+RUN sudo apt install -y libvulkan-dev vulkan-tools zlib1g-dev libsdl2-dev libsdl3-dev nano \
+    libc6-dev-i386 libvulkan1:i386 mesa-vulkan-drivers:i386 xserver-common libunwind8 libmspack0t64
 
 # The NVIDIA container runtime injects the host's 64-bit driver libraries at start-up, so none are installed here.
 # It cannot inject 32-bit ones (the host has none), and they must match the host kernel module exactly. Ubuntu 26.04
@@ -28,48 +28,29 @@ RUN cd /tmp && \
     sudo ldconfig && \
     cd / && rm -rf /tmp/NVIDIA-Linux-x86_64-${NVIDIA_DRIVER_VERSION}*
 
-RUN sudo apt install -y cabextract unzip p7zip-full curl wget xvfb
+RUN sudo apt install -y unzip curl
 RUN sudo apt clean
 
-RUN sudo mkdir -p /config/wildstar /config/wildstar-data/bezgelor/prefix{,123} 
+# Keep Proton outside /config so a mounted volume cannot hide it.
+ARG GE_PROTON_VERSION=GE-Proton11-16
+ARG GE_PROTON_SHA256=dc417e33fe61216e69bae03bea13cc0dba6296909c4ebfd8b165ce62f01cdf6d
+RUN curl -fsSL "https://github.com/GloriousEggroll/proton-ge-custom/releases/download/${GE_PROTON_VERSION}/${GE_PROTON_VERSION}-x86_64.tar.gz" -o /tmp/ge-proton.tar.gz && \
+    echo "${GE_PROTON_SHA256}  /tmp/ge-proton.tar.gz" | sha256sum -c - && \
+    sudo mkdir -p /opt/wildstar/GE-Proton && \
+    sudo tar -xzf /tmp/ge-proton.tar.gz -C /opt/wildstar/GE-Proton --strip-components=1 && \
+    test -x /opt/wildstar/GE-Proton/proton && \
+    sudo chown -R abc:abc /opt/wildstar/GE-Proton && \
+    rm /tmp/ge-proton.tar.gz
+
 RUN sudo mkdir -p /config/wildstar /run/user/1000 && \
     sudo chown abc:abc /run/user/1000 /config && \
     sudo chmod 700 /run/user/1000
-    
-# Disabled: this cannot work at build time. The URL below is an HTML page rather than winetricks, the image has no
-# `wine` for winetricks to drive (the game uses Proton's), and /config is a volume whose existing contents shadow
-# anything baked in here. Proton already ships DXVK and VKD3D. If d3dcompiler_47 / vcrun2022 are wanted, install them
-# at runtime into the live prefix with Proton's own wine.
-# RUN curl -fsSL https://githubusercontent.com -k -o /usr/local/bin/winetricks \
-#     && chmod +x /usr/local/bin/winetricks
-#
-# RUN sudo -u abc WINEPREFIX=/config/wildstar-data/bezgelor/prefix xvfb-run -a /usr/local/bin/winetricks -q dxvk vkd3d vcrun2022 d3dcompiler_47
 
 RUN sudo rm /defaults/autostart /defaults/autostart_wayland /defaults/startwm.sh /defaults/startwm_wayland.sh
 COPY /root /
 
-RUN sudo chmod 755 /usr/local/bin/bezgelor-proton-play /usr/local/bin/wildstar-apply-fonts
-
-# Set up paths for Proton and Wine prefix
-ENV INSTALL_REL='drive_c/Program Files (x86)/NCSOFT/WildStar' \
-    UMU_REPO="Open-Wine-Components/umu-launcher" \
-    XDG_DATA_HOME=/config/.local/share \
-    XDG_CONFIG_HOME=/config/.config
-
-# Create necessary directories and preload Proton
-RUN sudo mkdir -p /config/wildstar /config/.local/share/wildstar/logs /config/.config/wildstar && \
-    sudo chown -R abc:abc /config && \
-    sudo -u abc bash -c ' \
-      export WINEPREFIX=/config/.local/share/wildstar/prefix \
-      export GAMEID=umu-default \
-      export PROTONPATH=GE-Proton \
-      export LOG_DIR=/config/.local/share/wildstar/logs && \
-      mkdir -p "$WINEPREFIX" "$LOG_DIR" && \
-      umu-run wineboot -u \
-    ' || true
+RUN sudo chmod 755 /usr/local/bin/bezgelor-proton-play /usr/local/bin/wildstar-apply-fonts /usr/local/bin/wildstar-supervise
 
 EXPOSE 3001
-
-RUN sudo sysctl kernel.unprivileged_userns_clone=1
 
 VOLUME /config

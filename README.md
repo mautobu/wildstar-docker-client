@@ -8,8 +8,8 @@ Docker image and runtime configuration for running the WildStar Linux client thr
   [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/) (the compose file uses
   `runtime: nvidia`). Built and tested with a Tesla P100 on driver 570.133.07.
 - Your own copy of the **WildStar client files** (not included). About 14 GB.
-- Internet access from the container at every start (it fetches the Bezgelor installer and, on the first run,
-  GE-Proton).
+- Internet access when building the image (to download GE-Proton) and from the container at every start
+  (to fetch the Bezgelor installer and field kit).
 - Optional: licensed Windows fonts for correct UI text (see [Fonts](#fonts)).
 
 ## Setup
@@ -73,16 +73,18 @@ docker compose up -d --force-recreate wildstar-client
 
 ### 5. First start
 
-The first start takes several minutes: the startup script downloads the Bezgelor installer, which fetches GE-Proton
-(about 700 MB) and creates the Wine prefix on first play. Follow progress with:
+The image build downloads and verifies GE-Proton (about 600 MB). On first start, the startup script downloads the
+Bezgelor installer and field kit, and Proton initializes the Wine prefix when the game launches. Follow progress with:
 
 ```bash
 docker logs -f wildstar-client
 docker exec wildstar-client tail -f /tmp/bezgelor-proton.log
 ```
 
-The fonts are installed on the **next** start (the prefix has to exist first), so once the game has reached the login
-screen for the first time, restart once:
+The upstream installer may warn that GE-Proton has not been downloaded: it does not check the image's bundled copy.
+
+The fonts are installed on the **next game launch** (the prefix has to exist first), so once the game has reached the
+login screen for the first time, close it and let it relaunch, or restart the container:
 
 ```bash
 docker compose restart wildstar-client
@@ -135,9 +137,9 @@ This container intentionally does not use `privileged: true`, `SYS_ADMIN`, or `s
 
 The desktop startup script:
 
-1. Downloads Bezgelor if needed.
+1. Downloads the Bezgelor installer and field kit.
 2. Runs the Bezgelor installer as the `abc` user.
-3. Starts the newest GE-Proton installation directly.
+3. Starts the newest GE-Proton installation in `/config` directly, or the image's bundled copy if none exists.
 4. Uses `/config/wildstar-data/bezgelor/prefix` for the Wine prefix.
 
 The direct launcher is:
@@ -150,7 +152,8 @@ Its source is [root/usr/local/bin/bezgelor-proton-play](root/usr/local/bin/bezge
 
 ## Volumes
 
-- `/config` stores desktop settings, Bezgelor state, Proton, and the Wine prefix. Keep it on persistent storage.
+- `/config` stores desktop settings, Bezgelor state, the Wine prefix, and any separately installed Proton versions.
+  Keep it on persistent storage.
 - `/client` contains the installed WildStar client directory.
 - `/fonts` (optional, only read) holds fonts for the game's UI; see [Fonts](#fonts).
 
@@ -198,7 +201,15 @@ with the game stopped.
 
 ## Automatic startup
 
-`/defaults/startwm.sh` starts the direct GE-Proton launcher in the background after the desktop session begins. `/defaults/autostart` also delegates to the direct launcher.
+`/defaults/startwm.sh` supervises the direct launcher in both desktop modes. When the game closes, it restarts
+automatically. Rapid exits retry with an increasing delay (2 to 60 seconds); a run lasting at least a minute resets the
+delay. Stopping the desktop stops the supervisor without interrupting an active game; stopping the container ends all
+its processes. Launcher and supervisor locks prevent duplicate launches, including from an older Openbox autostart
+file retained in `/config`. Retry messages and errors appear in
+`/tmp/bezgelor-proton.log`.
+
+After building the image, run `bash tests/supervision.sh` to test the restart and locking behavior in an isolated
+container.
 
 No UMU runtime environment variables are required:
 
@@ -217,11 +228,17 @@ Open a terminal in the container and run:
 sudo -u abc /usr/local/bin/bezgelor-proton-play
 ```
 
+The direct launcher exits if another game launch is already running.
+
 The launcher selects the newest `GE-Proton*` directory under:
 
 ```text
 /config/wildstar-data/Steam/compatibilitytools.d
 ```
+
+If none exists, it uses the image's bundled `/opt/wildstar/GE-Proton`. Set `PROTON_DIR` to use a specific installation
+instead. To change the bundled release at build time, set both `GE_PROTON_VERSION` and `GE_PROTON_SHA256` to the release
+tag and SHA-256 of its `-x86_64.tar.gz` asset.
 
 It requires:
 
@@ -273,11 +290,9 @@ See [Fonts](#fonts). Make sure the container was restarted once after the first 
 
 ### GE-Proton is not found
 
-Run the Bezgelor installer again:
-
-```bash
-docker exec wildstar-client su - abc -c '/config/wildstar/bezgelor-linux.sh install --client-dir /client --yes'
-```
+Check `/tmp/bezgelor-proton.log` for the path that failed. Rebuild and recreate the container if the bundled copy is
+missing. If a `PROTON_DIR` override or a GE-Proton directory in `/config` is invalid, fix it or remove the override or
+invalid installation.
 
 ### BEZGELOR starter is missing
 
@@ -291,12 +306,13 @@ Re-run the installer if the file is missing.
 
 ### Prefix appears partially initialized
 
-The direct launcher uses `/config/wildstar-data/bezgelor/prefix`. The generated `prefix123` alias is recreated by the launcher and should point to `prefix`.
+The direct launcher uses `/config/wildstar-data/bezgelor/prefix`. The generated `prefix123` alias points to `prefix`,
+and `prefix/pfx` points to `.` so Proton and the Bezgelor installer use the same Wine prefix.
 
 Inspect the alias and prefix:
 
 ```bash
-docker exec wildstar-client ls -ld /config/wildstar-data/bezgelor/prefix /config/wildstar-data/bezgelor/prefix123
+docker exec wildstar-client ls -ld /config/wildstar-data/bezgelor/prefix /config/wildstar-data/bezgelor/prefix123 /config/wildstar-data/bezgelor/prefix/pfx
 ```
 
 ### UMU or SteamRT is still running

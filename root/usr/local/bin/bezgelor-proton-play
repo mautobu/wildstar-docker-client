@@ -1,16 +1,35 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [[ "${1:-}" != "--locked" ]]; then
+    mkdir -p /run/user/1000
+    if flock -n -E 75 -o /run/user/1000/wildstar-game.lock "$0" --locked; then
+        exit 0
+    else
+        status=$?
+        if [[ $status -eq 75 ]]; then
+            echo "WildStar is already launching or running." >&2
+        fi
+        exit "$status"
+    fi
+fi
+
 DATA_HOME="${XDG_DATA_HOME:-/config/wildstar-data}"
 CLIENT_DIR="${CLIENT_LOCATION:-/client}"
 PREFIX="$DATA_HOME/bezgelor/prefix"
 PREFIX_ALIAS="$DATA_HOME/bezgelor/prefix123"
 STARTER="$DATA_HOME/bezgelor/wildstar-start.exe"
 
-PROTON_DIR="${PROTON_DIR:-$(find "$DATA_HOME/Steam/compatibilitytools.d" -mindepth 1 -maxdepth 1 -type d -name 'GE-Proton*' 2>/dev/null | sort -V | tail -n 1)}"
+if [[ -z "${PROTON_DIR:-}" ]]; then
+    PROTON_DIR=""
+    if [[ -d "$DATA_HOME/Steam/compatibilitytools.d" ]]; then
+        PROTON_DIR="$(find "$DATA_HOME/Steam/compatibilitytools.d" -mindepth 1 -maxdepth 1 -type d -name 'GE-Proton*' | sort -V | tail -n 1)"
+    fi
+    PROTON_DIR="${PROTON_DIR:-/opt/wildstar/GE-Proton}"
+fi
 
-if [[ -z "$PROTON_DIR" || ! -x "$PROTON_DIR/proton" ]]; then
-    echo "GE-Proton not found under $DATA_HOME/Steam/compatibilitytools.d" >&2
+if [[ ! -x "$PROTON_DIR/proton" ]]; then
+    echo "GE-Proton executable not found: $PROTON_DIR/proton" >&2
     exit 1
 fi
 
@@ -21,6 +40,12 @@ fi
 
 mkdir -p /run/user/1000 "$PREFIX"
 ln -sfn prefix "$PREFIX_ALIAS"
+if [[ ! -e "$PREFIX/pfx" && ! -L "$PREFIX/pfx" ]]; then
+    ln -s . "$PREFIX/pfx"
+elif [[ "$(readlink -f "$PREFIX/pfx")" != "$(readlink -f "$PREFIX")" ]]; then
+    echo "Unexpected Proton prefix path: $PREFIX/pfx must point to $PREFIX" >&2
+    exit 1
+fi
 
 export XDG_RUNTIME_DIR=/run/user/1000
 export WINEPREFIX="$PREFIX_ALIAS"
